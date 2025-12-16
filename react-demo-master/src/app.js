@@ -11,6 +11,7 @@ import UserPage from './user/UserPage';
 import DevicePage from './device/DevicePage';
 import MonitoringPage from './monitoring/MonitoringPage'; // 1. Import
 import ProtectedRoute from './components/ProtectedRoute';
+import ChatWidget from './chat/ChatWidget';
 
 class App extends React.Component {
     render() {
@@ -50,6 +51,7 @@ class App extends React.Component {
                     <Route path="/error" element={<ErrorPage />} />
                     <Route path="*" element={<ErrorPage />} />
                 </Routes>
+                <ChatWidget />
             </div>
         )
     };
