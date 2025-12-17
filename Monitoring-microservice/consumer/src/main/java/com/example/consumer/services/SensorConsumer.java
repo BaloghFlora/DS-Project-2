@@ -3,6 +3,7 @@ package com.example.consumer.services;
 import com.example.consumer.entities.HourlyConsumption;
 import com.example.consumer.repositories.HourlyConsumptionRepository;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -16,6 +17,7 @@ public class SensorConsumer {
 
     // --- Inject the new Hourly Consumption Repository ---
     private final HourlyConsumptionRepository hourlyRepository;
+    private final RabbitTemplate rabbitTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -23,9 +25,10 @@ public class SensorConsumer {
     // HourlyAccumulator stores: {hourTimestamp: LocalDateTime, totalConsumption: Double, count: Integer}
     private final ConcurrentHashMap<String, Map<String, Object>> hourlyAggregates = new ConcurrentHashMap<>();
 
-    public SensorConsumer(HourlyConsumptionRepository hourlyRepository) {
+    public SensorConsumer(HourlyConsumptionRepository hourlyRepository, RabbitTemplate rabbitTemplate) {
         // Removed SensorReadingRepository, injected new HourlyConsumptionRepository
         this.hourlyRepository = hourlyRepository;
+        this.rabbitTemplate = rabbitTemplate;
     }
 
     @RabbitListener(queues = "${app.queue.name}")
@@ -62,7 +65,6 @@ public class SensorConsumer {
                     currentAgg.put("hourTimestamp", hourTimestamp);
                     currentAgg.put("totalConsumption", measurement);
                     currentAgg.put("count", 1);
-                    
                 } else {
                     // Same hour, aggregate the data.
                     Double newTotal = (Double) currentAgg.get("totalConsumption") + measurement;
@@ -74,6 +76,16 @@ public class SensorConsumer {
                     // Since readings are every 10 minutes, 6 readings should complete an hour.
                     if (newCount >= 6) {
                         flushAggregate(key, hourTimestamp, newTotal);
+                         // If measurement exceeds 40, send alert immediately to the Chat Service
+                        if (newTotal > 40.0) {
+                            String alertMessage = "Alert: Device " + deviceId + 
+                                      " exceeded consumption limit! Value: " + newTotal;
+                
+                            System.out.println("!!! OVERCONSUMPTION DETECTED: " + alertMessage);
+                
+                            // Send to the notification queue defined in RabbitConfig
+                            rabbitTemplate.convertAndSend("notification.queue", alertMessage);
+                        }
                         // Remove entry after successfully flushing the full hour data
                         return null; 
                     }
@@ -82,6 +94,7 @@ public class SensorConsumer {
                 System.out.println("Processing reading for device " + deviceId + " at " + timestampStr + ". Count: " + currentAgg.get("count"));
                 return currentAgg;
             });
+            
 
         } catch (Exception e) {
             e.printStackTrace();
